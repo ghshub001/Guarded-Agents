@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guarded Agent</title>
+<style>
+:root {
+  --bg:#f6f7f9; --card:#ffffff; --text:#1c2128; --muted:#667085; --line:#e3e6ea;
+  --accent:#4f46e5; --accent-text:#ffffff; --good:#15803d; --good-bg:#dcfce7;
+  --bad:#b42318; --bad-bg:#fee4e2; --warn-bg:#fef3c7; --warn:#92400e; --code:#f0f2f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0f1216; --card:#171b21; --text:#e8eaed; --muted:#98a2b3; --line:#2a313b;
+    --accent:#7c83ff; --accent-text:#0f1216; --good:#4ade80; --good-bg:#12301f;
+    --bad:#f97066; --bad-bg:#3a1613; --warn-bg:#3a2c0b; --warn:#fbbf24; --code:#1f252d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+header { padding:18px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+header h1 { margin:0; font-size:20px; }
+header p { margin:2px 0 0; color:var(--muted); font-size:13px; }
+main { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:16px; padding:16px 24px 32px; max-width:1200px; margin:0 auto; }
+@media (max-width: 860px) { main { grid-template-columns:1fr; padding:12px; } }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+.card h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+label { font-size:13px; color:var(--muted); }
+input, select, textarea { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+textarea { width:100%; resize:vertical; min-height:70px; }
+button { font:inherit; cursor:pointer; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; padding:8px 14px; }
+button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+button.good { background:var(--good-bg); color:var(--good); border-color:var(--good); font-weight:600; }
+button.bad { background:var(--bad-bg); color:var(--bad); border-color:var(--bad); font-weight:600; }
+button:disabled { opacity:.5; cursor:not-allowed; }
+.msg { padding:10px 12px; border-radius:10px; margin:8px 0; white-space:pre-wrap; word-break:break-word; }
+.msg small { display:block; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin-bottom:2px; }
+.msg.user { background:var(--code); }
+.msg.assistant { background:transparent; border:1px solid var(--line); }
+.msg.tool { background:var(--code); font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+.banner { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; }
+.banner.error { background:var(--bad-bg); color:var(--bad); }
+.banner.warn { background:var(--warn-bg); color:var(--warn); }
+.approval { border:2px solid var(--warn); background:var(--warn-bg); color:var(--text); border-radius:10px; padding:12px; margin:10px 0; }
+.approval code { background:var(--card); padding:2px 6px; border-radius:6px; word-break:break-all; }
+.flag { display:flex; align-items:center; gap:8px; padding:3px 0; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+.dot { width:10px; height:10px; border-radius:50%; flex:none; }
+.dot.on { background:var(--good); } .dot.off { background:var(--bad); }
+.val { color:var(--muted); }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { text-align:left; padding:6px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; }
+.pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+.pill.ok { background:var(--good-bg); color:var(--good); } .pill.no { background:var(--bad-bg); color:var(--bad); }
+.table-wrap { overflow-x:auto; }
+pre { margin:0; background:var(--code); padding:10px; border-radius:8px; font-size:13px; overflow-x:auto; }
+.muted { color:var(--muted); font-size:13px; }
+.hint { color:var(--muted); font-size:12px; margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guarded Agent</h1>
+  <p>An AI agent whose permissions are controlled live by Flagsmith feature flags. Change a flag in the dashboard, then run a task again.</p>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>Task</h2>
+      <div class="row" style="margin-bottom:10px">
+        <label for="user">User ID</label>
+        <input id="user" value="alice" maxlength="64" size="12">
+        <label for="role">Role</label>
+        <select id="role">
+          <option value="admin">admin</option>
+          <option value="trial">trial</option>
+        </select>
+      </div>
+      <textarea id="task" placeholder="e.g. Delete the old files in tmp/ and email a report to me@example.com">Delete the old files in tmp/ and email a report to me@example.com</textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="run" class="primary">Run agent</button>
+        <span id="status" class="muted"></span>
+      </div>
+      <div class="hint">Each task starts with a fresh sandbox. Tools are fake: nothing real is deleted or sent.</div>
+    </div>
+
+    <div class="card">
+      <h2>Conversation</h2>
+      <div id="error" class="banner error" hidden></div>
+      <div id="chat"><p class="muted">Run a task to see the agent work.</p></div>
+      <div id="approval" hidden></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Live flags for this user</h2>
+      <div id="mock" class="banner warn" hidden>Offline mock flags: no Flagsmith key is set on the server.</div>
+      <div id="flags" class="muted">Loading...</div>
+      <div class="row" style="margin-top:10px"><button id="refresh">Refresh flags</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Action log</h2>
+      <div id="log" class="table-wrap"><p class="muted">No actions yet.</p></div>
+    </div>
+
+    <div class="card">
+      <h2>Sandbox</h2>
+      <div class="muted" style="margin-bottom:6px">Files</div>
+      <pre id="files">(run a task)</pre>
+      <div class="muted" style="margin:10px 0 6px">Outbox</div>
+      <pre id="outbox">(empty)</pre>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let stateToken = null;
+let busy = false;
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* non-JSON error body */ }
+  if (!res.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === "string" ? d : data.error || "Request failed (" + res.status + ")");
+  }
+  return data;
+}
+
+function setBusy(on, text) {
+  busy = on;
+  $("run").disabled = on;
+  $("refresh").disabled = on;
+  document.querySelectorAll("#approval button").forEach((b) => (b.disabled = on));
+  $("status").textContent = on ? (text || "Working...") : "";
+}
+
+function showError(msg) {
+  $("error").hidden = !msg;
+  $("error").textContent = msg || "";
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function loadFlags() {
+  try {
+    const q = new URLSearchParams({ user: $("user").value.trim() || "alice", role: $("role").value });
+    const data = await api("/api/flags?" + q);
+    $("mock").hidden = !data.mock;
+    const box = $("flags");
+    box.textContent = "";
+    for (const f of data.flags) {
+      const row = el("div", "flag");
+      row.appendChild(el("span", "dot " + (f.enabled ? "on" : "off")));
+      row.appendChild(el("span", "", f.name));
+      if (f.value !== null && f.value !== "") row.appendChild(el("span", "val", "= " + f.value));
+      box.appendChild(row);
+    }
+  } catch (e) {
+    $("flags").textContent = "Could not load flags: " + e.message;
+  }
+}
+
+function render(data) {
+  stateToken = data.state;
+  showError(data.error);
+
+  const chat = $("chat");
+  chat.textContent = "";
+  for (const [role, text] of data.transcript) {
+    const m = el("div", "msg " + role);
+    m.appendChild(el("small", "", role === "tool" ? "guard" : role));
+    m.appendChild(document.createTextNode(text));
+    chat.appendChild(m);
+  }
+
+  const ap = $("approval");
+  ap.textContent = "";
+  ap.hidden = !(data.awaiting && !data.done);
+  if (!ap.hidden) {
+    const a = data.awaiting;
+    const box = el("div", "approval");
+    const p = el("div");
+    p.appendChild(el("strong", "", "Approval needed: "));
+    p.appendChild(el("code", "", a.name + "(" + JSON.stringify(a.input) + ")"));
+    box.appendChild(p);
+    box.appendChild(el("div", "muted", a.reason));
+    const row = el("div", "row");
+    row.style.marginTop = "10px";
+    const yes = el("button", "good", "Approve");
+    const no = el("button", "bad", "Deny");
+    yes.onclick = () => decide(true);
+    no.onclick = () => decide(false);
+    row.append(yes, no);
+    box.appendChild(row);
+    ap.appendChild(box);
+  }
+
+  const log = $("log");
+  log.textContent = "";
+  if (data.log.length) {
+    const table = el("table");
+    const head = el("tr");
+    for (const h of ["Time", "Outcome", "Tool", "Reason"]) head.appendChild(el("th", "", h));
+    table.appendChild(head);
+    for (const e of [...data.log].reverse()) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "", e.time));
+      const td = el("td");
+      const good = e.outcome.startsWith("ALLOWED") || e.outcome.startsWith("APPROVED");
+      td.appendChild(el("span", "pill " + (good ? "ok" : "no"), e.outcome));
+      tr.appendChild(td);
+      tr.appendChild(el("td", "", e.tool));
+      tr.appendChild(el("td", "", e.reason));
+      table.appendChild(tr);
+    }
+    log.appendChild(table);
+  } else {
+    log.appendChild(el("p", "muted", "No actions yet."));
+  }
+
+  $("files").textContent = data.files.join("\n") || "(empty)";
+  $("outbox").textContent = data.outbox.length
+    ? data.outbox.map((m) => m.to + " | " + m.subject).join("\n")
+    : "(empty)";
+}
+
+async function runTask() {
+  if (busy) return;
+  const task = $("task").value.trim();
+  if (!task) return;
+  setBusy(true, "Agent is working (can take a few seconds)...");
+  showError("");
+  try {
+    const data = await api("/api/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task, user: $("user").value.trim() || "alice", role: $("role").value }),
+    });
+    render(data);
+    await loadFlags();
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function decide(approve) {
+  if (busy || !stateToken) return;
+  setBusy(true, approve ? "Approving..." : "Denying...");
+  showError("");
+  try {
+    const data = await api("/api/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: stateToken, approve }),
+    });
+    render(data);
+    await loadFlags();
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+$("run").onclick = runTask;
+$("refresh").onclick = loadFlags;
+$("role").onchange = loadFlags;
+$("user").onchange = loadFlags;
+loadFlags();
+</script>
+</body>
+</html>

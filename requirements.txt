@@ -1,0 +1,4 @@
+# Deployed on Vercel (keep this list small)
+fastapi>=0.117.1
+flagsmith>=3.0.0
+certifi

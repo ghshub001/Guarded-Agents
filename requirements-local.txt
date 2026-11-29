@@ -1,0 +1,4 @@
+# For running locally (web version, Streamlit version, terminal version)
+-r requirements.txt
+uvicorn
+streamlit>=1.35.0
